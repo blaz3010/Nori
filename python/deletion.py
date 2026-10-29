@@ -5,6 +5,8 @@ from graphlit import Graphlit
 from dbhelper.db_helper import *
 import pandas as pd
 from dotenv import load_dotenv
+from zymerag.DocsIngestion.PdfIngestion import delete_content
+from zymerag.WebsiteIngestion.websiteingestion import delete_website
 from graphlit_api import FeedTypes, WebFeedPropertiesInput, FeedSchedulePolicyInput, TimedPolicyRecurrenceTypes,FeedInput
 
 load_dotenv()
@@ -18,7 +20,7 @@ graphlit = Graphlit(
 )
 async def delete_content_graphlit(content_id: str) -> bool:
     try:
-        response = await graphlit.client.delete_content(id=content_id)
+        response = await delete_content(content_id)
         if not response:
             print(f"[delete_content_graphlit] No response for content_id: {content_id}")
             return False
@@ -31,7 +33,7 @@ async def delete_content_graphlit(content_id: str) -> bool:
 
 async def delete_feed_graphlit(feed_id: str) -> bool:
     try:
-        response = await graphlit.client.delete_feed(id=feed_id)
+        response = await delete_website(feed_id)
         if not response:
             print(f"[delete_feed_graphlit] No response for feed_id: {feed_id}")
             return False
