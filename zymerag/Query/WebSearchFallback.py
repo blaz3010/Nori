@@ -5,7 +5,7 @@ from typing import List, Optional
 from dotenv import load_dotenv
 
 load_dotenv(override=True)
-tavily_key = os.getenv("TAVILY_API_KEY")
+tavily_key =os.getenv("TAVILY_API_KEY")
 exa_key = os.getenv("EXA_API_KEY")
 try:
     from tavily import TavilyClient
@@ -31,13 +31,13 @@ async def get_exa_chunks(
 
     def _do_search() -> List[str]:
         client = Exa(api_key=exa_key)
-        resp = client.search(
+        response = client.search(
             question,
             type="auto",
             num_results=max_results,
             contents={"highlights": True},
         )
-        results = getattr(resp, "results", None) or []
+        results = getattr(response, "results", None) or []
         chunks: List[str] = []
         for r in results:
             highlights = getattr(r, "highlights", None)
@@ -58,6 +58,7 @@ async def get_exa_chunks(
 async def get_tavily_chunks(
     question: str,
     max_results: int = 5,
+    api_key: Optional[str] = None,
 ) -> List[str]:
     """Search with Tavily and return a list of text chunks (one per result)."""
     if not tavily_key:
@@ -67,8 +68,8 @@ async def get_tavily_chunks(
 
     def _do_search() -> List[str]:
         client = TavilyClient(api_key=tavily_key)
-        resp = client.search(question, max_results=max_results)
-        results = resp.get("results", []) or []
+        response = client.search(question, max_results=max_results)
+        results = response.get("results", []) or []
         chunks: List[str] = []
         for r in results:
             content = (r.get("content") or "").strip()
