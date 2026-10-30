@@ -1,6 +1,11 @@
 from zymerag.Backend.Controller.query_controller import query_endpoint
 import sys
 import os
+
+from zymerag.LLM.Llm import generate_answer
+from typing import List, Tuple
+
+from zymerag.Query.WebSearchFallback import get_exa_chunks, get_tavily_chunks
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from dotenv import load_dotenv
 load_dotenv(override=True)
@@ -97,28 +102,40 @@ async def query_graphlit_web(
     language: str = "english",
     tone: str = "professional",
     prv_messages: str = "",
-) -> str:
-    print("Query Graphlit Web Called")
+) ->str:
+    print("Query Web Called")
 
     if is_small_talk(question):
         return "Hello! How can I help you today?", []
 
-            
-        if result_msg is None or result_msg.message is None or result_msg.message.message is None:
-            return "I don't know", []
-        return result_msg.message.message[:1800], result_msg.message.citations if result_msg.message.citations else []
+    # 1. Try Exa first, then fall back to Tavily if no chunks come back
+    chunks: List[str] = []
+    for name, search_fn in (("Exa", get_exa_chunks), ("Tavily", get_tavily_chunks)):
+        try:
+            chunks = await search_fn(question)
+            if chunks:
+                break
+            print(f"[WARN] {name} returned no chunks, trying fallback")
+        except Exception as exc:
+            print(f"[WARN] {name} failed: {exc}")
+
+    if not chunks:
+        return "I could not find sufficient information from web search for this query.", []
+
+    # 2. Build the context and generate the answer
+    context = "\n\n---\n\n".join(chunks)[:6000]
+
+    try:
+        answer = await generate_answer(question, context)
     except Exception as exc:
         print(f"[ERROR] query_graphlit_web: {exc}")
         return "Sorry, web search is temporarily unavailable. Please try again.", []
 
-    try:
-        if conversation_id:
-            await graphlit.client.delete_conversation(id=conversation_id)
-    except Exception as e:
-        print(f"[WARN] Failed to delete web conversation: {e}")
+    if not answer:
+        return "I don't know", []
+
+    return answer[:1800], []
         
 
  
  
-if __name__ == "__main__":
-    asyncio.run(main())

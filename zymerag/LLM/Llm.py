@@ -2,7 +2,7 @@ import os
 import asyncio
 from groq import AsyncGroq
 from dotenv import load_dotenv
-
+from functools import lru_cache
 load_dotenv()
 
 _use_redis = bool(os.getenv("REDIS_HOST"))
@@ -41,7 +41,7 @@ async def get_active_key():
         key = raw_keys.split(",")[0].strip() if raw_keys else ""
     return key
 
-
+@lru_cache(maxsize=25)
 async def get_client() -> AsyncGroq:
     global _client, _client_key
     key = await get_active_key()
