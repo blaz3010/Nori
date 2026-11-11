@@ -1,5 +1,6 @@
 import os
 from fastapi import FastAPI
+from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from backend.routers.auth_router    import *
 from backend.routers.server_router  import *
@@ -9,8 +10,16 @@ from backend.routers.channel_router import *
 from backend.routers.analytics_router import *
 from backend.routers.guild_router import *
 from backend.routers.patreon_router import *
+from utils.zymeragclient import init_zymerag_client, close_zymerag_client
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_zymerag_client()
+    try:
+        yield
+    finally:
+        await close_zymerag_client()
 
-app = FastAPI(title="Nori API", version="1.0.0")
+app = FastAPI(title="Nori API", version="1.0.0", lifespan=lifespan)
 
 frontend_url = os.getenv("FRONTEND_URL", "http://localhost:3001")
 origins = list({
