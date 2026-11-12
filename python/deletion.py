@@ -7,9 +7,7 @@ from dotenv import load_dotenv
 from utils.zymeragclient import get_zymerag_client
 
 load_dotenv()
-env_id = os.getenv("GRAPHLIT_ENVIRONMENT_ID")
-org_key = os.getenv("GRAPHLIT_ORGANIZATION_ID") or os.getenv("GRAPHLIT_ORGANIZATION_KEY")
-jwt_secret = os.getenv("GRAPHLIT_JWT_SECRET")
+
 zymerag_url = os.getenv("ZYMERAG_URL")
 async def delete_content_graphlit(content_id: str) -> bool:
     try:
