@@ -11,11 +11,11 @@ load_dotenv()
 zymerag_url = os.getenv("ZYMERAG_URL")
 
 
-INGEST_URL_ENDPOINT = "/ingest/ingest_website"
-INGEST_PDF_ENDPOINT = "/ingest/ingest_pdf"
-INGEST_TEXT_ENDPOINT = "/ingest/ingest_raw_text"
-INGEST_IMAGE_ENDPOINT = "/ingest/ingest_image"
-INGEST_VIDEO_ENDPOINT = "/ingest/ingest_video"
+INGEST_URL_ENDPOINT = "/upload/upload_website"
+INGEST_PDF_ENDPOINT = "/upload/upload_pdf"
+INGEST_TEXT_ENDPOINT = "/upload/upload_text"
+INGEST_IMAGE_ENDPOINT = "/upload/upload_image"
+INGEST_VIDEO_ENDPOINT = "/upload/upload_video"
 
 
 INGEST_TIMEOUT = httpx.Timeout(180.0)
