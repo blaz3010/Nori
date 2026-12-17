@@ -8,32 +8,25 @@ httpx
 # ─── Auth ─────────────────────────────────────────────────────────────────────
 PyJWT
 
-# ─── Database ─────────────────────────────────────────────────────────────────
+# ─── Database (async SQLAlchemy over asyncpg) ─────────────────────────────────
 sqlalchemy
-psycopg2-binary
 asyncpg
 
 # ─── Cache / Queue ────────────────────────────────────────────────────────────
 redis>=5.0.0
 
-# ─── Document / media parsing ─────────────────────────────────────────────────
-docx2txt
+# ─── Contacts spreadsheet ingestion (pd.read_excel needs openpyxl for .xlsx) ──
 pandas
 openpyxl
-pytesseract
-Pillow
-beautifulsoup4
-requests
 
-# ─── AI / Search services ─────────────────────────────────────────────────────
-tavily-python
-exa-py
-graphlit-client
-
-# ─── Discord ──────────────────────────────────────────────────────────────────
+# ─── Discord bot ──────────────────────────────────────────────────────────────
 discord.py
+
+# ─── Question detection (Groq fallback + local ONNX classifier) ──────────────
 groq
-playwright
 onnxruntime
 tokenizers
 numpy
+
+# ─── Link crawler ─────────────────────────────────────────────────────────────
+playwright
