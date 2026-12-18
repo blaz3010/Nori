@@ -28,8 +28,21 @@ ENV PATH=/venv/bin:$PATH \
     ZYMERAG_URL=http://host.docker.internal:8081
 
 COPY --from=deps /venv /venv
-RUN playwright install --with-deps chromium \
-    && apt-get update && apt-get install -y --no-install-recommends tini \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libatomic1 tini \
+      at-spi2-common fontconfig fontconfig-config libasound2-data libavahi-client3 \
+      libavahi-common-data libavahi-common3 libbrotli1 libbsd0 libdatrie1 \
+      libdrm-amdgpu1 libdrm-common libdrm-nouveau2 libdrm-radeon1 libedit2 libelf1 \
+      libexpat1 libfontenc1 libfribidi0 libgl1 libgl1-mesa-dri libglapi-mesa \
+      libglvnd0 libglx-mesa0 libglx0 libgraphite2-3 libharfbuzz0b libice6 libicu72 \
+      libllvm15 libpixman-1-0 libpng16-16 libsensors-config libsensors5 libsm6 \
+      libthai-data libthai0 libunwind8 libwayland-server0 libx11-data libx11-xcb1 \
+      libxau6 libxaw7 libxcb-dri2-0 libxcb-dri3-0 libxcb-glx0 libxcb-present0 \
+      libxcb-randr0 libxcb-render0 libxcb-shm0 libxcb-sync1 libxcb-xfixes0 \
+      libxdmcp6 libxfont2 libxi6 libxkbfile1 libxml2 libxmu6 libxpm4 libxrender1 \
+      libxshmfence1 libxt6 libxxf86vm1 libz3-4 x11-common x11-xkb-utils \
+      xfonts-encodings xfonts-utils xkb-data \
+    && playwright install chromium \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 nori
 
@@ -44,10 +57,10 @@ RUN sed -i 's/\r$//' scripts/start-app.sh
 COPY --from=model /build/utils/model_onnx/ ./utils/model_onnx/
 
 USER nori
-EXPOSE 12000
+EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:12000/', timeout=5)"]
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5)"]
 
 # The rate limiter is in-memory, so keep UVICORN_WORKERS=1
 ENTRYPOINT ["tini", "-g", "--"]

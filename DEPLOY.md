@@ -5,7 +5,7 @@
 ```
 Internet → Cloudflare (HTTPS) → Oracle VM :80
                                     └── Docker Compose
-                                          ├── frontend (nginx, /api → backend)
+                                          ├── frontend (Caddy, /api → backend:8000)
                                           ├── backend (FastAPI + Discord bot)
                                           ├── bullmq (API key rotation)
                                           └── redis
@@ -39,7 +39,7 @@ Internet → Cloudflare (HTTPS) → Oracle VM :80
 | 80 | 0.0.0.0/0 | HTTP |
 | 443 | 0.0.0.0/0 | HTTPS (optional if using Cloudflare) |
 
-**Do not** expose 6379 or 8000 publicly.
+**Do not** expose 6379 publicly. Port 8000 is internal to the compose network; the backend is published on 12000 for direct access/health checks (remove that port mapping if you only use the frontend).
 
 ### On the VM (Oracle iptables)
 
@@ -77,6 +77,7 @@ FRONTEND_URL=https://nori.dev
 DISCORD_REDIRECT_URI=https://nori.dev/api/auth/discord/callback
 REDIS_HOST=redis
 REDIS_PORT=6379
+REDIS_PASSWORD=<strong-password>
 ```
 
 Set `DISCORD_BOT_KEY` and `DISCORD_BOT_TOKEN` to the **same** bot token.
@@ -96,8 +97,19 @@ docker compose logs -f backend
 
 ```bash
 curl http://localhost/           # frontend
-curl http://localhost/api/       # backend via nginx
+curl http://localhost/api/       # backend via Caddy
+curl http://localhost:12000/     # backend directly (optional)
 ```
+
+### Ports
+
+| Host port | Container port | Purpose |
+|-----------|----------------|---------|
+| 80 (or `FRONTEND_PORT`) | 80 | Frontend (Caddy); proxies `/api/*` to `backend:8000` |
+| 12000 | 8000 | Backend directly (optional; health checks/debugging) |
+| 6379 | — | Not published |
+
+The backend listens on 8000 inside its container; 12000 is only the published host port. If port 80 is already taken on the host, set `FRONTEND_PORT` (for example `FRONTEND_PORT=8080`) before `docker compose up`.
 
 ## 5. Domain & HTTPS
 
@@ -107,7 +119,7 @@ curl http://localhost/api/       # backend via nginx
 2. Enable proxy (orange cloud).
 3. SSL/TLS mode: **Full**.
 
-The frontend is built with `VITE_API_URL=/api` so API calls stay same-origin through nginx.
+The frontend is built with `VITE_API_URL=/api` so API calls stay same-origin through Caddy.
 
 ## 6. Discord checklist
 
@@ -122,6 +134,7 @@ The frontend is built with `VITE_API_URL=/api` so API calls stay same-origin thr
 # View logs
 docker compose logs -f backend
 docker compose logs -f bullmq
+docker compose logs -f frontend
 
 # Restart after .env change
 docker compose up -d --build
@@ -134,10 +147,11 @@ docker compose down
 
 | Symptom | Fix |
 |---------|-----|
-| Site unreachable | Check OCI security list **and** VM iptables |
+| Site unreachable | Check OCI security list **and** VM iptables, and that the frontend published port (80 or `FRONTEND_PORT`) is reachable |
+| Frontend loads but `/api` returns 502/404 | Check the backend is listening on 8000 and that Caddy can resolve `backend:8000` on `nori-net`; run `docker compose logs backend frontend` |
 | OAuth redirect mismatch | `DISCORD_REDIRECT_URI` must be `https://nori.dev/api/auth/discord/callback` |
 | Graphlit errors | Set both `GRAPHLIT_ORGANIZATION_ID` and `GRAPHLIT_ORGANIZATION_KEY` |
-| Redis connection failed | Ensure `REDIS_HOST=redis` in `.env` |
+| Redis connection failed | Ensure `REDIS_PASSWORD` is set in `.env` and the `redis` service is healthy; the compose Redis uses the default user, so keep `REDIS_USER` empty |
 | Backend OOM on 24 GB VM | Already set `UVICORN_WORKERS=1`; reduce concurrent uploads |
 
 ## Local development (without Docker)
