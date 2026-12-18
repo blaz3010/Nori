@@ -1,27 +1,25 @@
 import sys
 import os
+import httpx
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from graphlit import Graphlit
 from dbhelper.db_helper import *
-import pandas as pd
 from dotenv import load_dotenv
-from zymerag.DocsIngestion.PdfIngestion import delete_content
-from zymerag.WebsiteIngestion.websiteingestion import delete_website
-from graphlit_api import FeedTypes, WebFeedPropertiesInput, FeedSchedulePolicyInput, TimedPolicyRecurrenceTypes,FeedInput
+from utils.zymeragclient import get_zymerag_client
 
 load_dotenv()
-env_id = os.getenv("GRAPHLIT_ENVIRONMENT_ID")
-org_key = os.getenv("GRAPHLIT_ORGANIZATION_ID") or os.getenv("GRAPHLIT_ORGANIZATION_KEY")
-jwt_secret = os.getenv("GRAPHLIT_JWT_SECRET")
-graphlit = Graphlit(
-    environment_id=env_id,
-    organization_id=org_key,
-    jwt_secret=jwt_secret,
-)
+
+zymerag_url = os.getenv("ZYMERAG_URL")
 async def delete_content_graphlit(content_id: str) -> bool:
     try:
-        response = await delete_content(content_id)
-        if not response:
+        client = get_zymerag_client()
+        response = await client.request(
+            "DELETE",
+            "/delete/delete_content",
+            data={"id":content_id}
+        )
+        response.raise_for_status()
+        data=response.json()
+        if data.get("status") != "success":
             print(f"[delete_content_graphlit] No response for content_id: {content_id}")
             return False
         print(f"[delete_content_graphlit] Deleted content: {content_id}")
@@ -33,8 +31,15 @@ async def delete_content_graphlit(content_id: str) -> bool:
 
 async def delete_feed_graphlit(feed_id: str) -> bool:
     try:
-        response = await delete_website(feed_id)
-        if not response:
+        client = get_zymerag_client()
+        response = await client.request(
+            "DELETE",
+            "/delete/delete_content",
+            data={"id":feed_id}
+        )
+        response.raise_for_status()
+        data=response.json()
+        if data.get("status") != "success":
             print(f"[delete_feed_graphlit] No response for feed_id: {feed_id}")
             return False
         print(f"[delete_feed_graphlit] Deleted feed: {feed_id}")

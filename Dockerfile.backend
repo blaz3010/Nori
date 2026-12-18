@@ -1,47 +1,54 @@
-FROM python:3.12-slim AS builder
+# Runs the API and the Discord bot together. Build from the project root.
 
-WORKDIR /build
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc g++ \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
+# ─── Stage 1: Python dependencies ────────────────────────────────────────────
+FROM docker.io/library/python:3.12-slim-bookworm AS deps
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN python -m venv /venv
 COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+RUN /venv/bin/pip install -r requirements.txt
 
+# ─── Stage 2: ONNX model export (torch etc. never reach the runtime image) ───
+FROM docker.io/library/python:3.12-slim-bookworm AS model
+WORKDIR /build
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+RUN pip install "optimum[onnxruntime]==2.1.0" optimum-onnx==0.1.0 transformers==4.57.6
 COPY scripts/download_model.py ./scripts/
-RUN PYTHONPATH=. python scripts/download_model.py
+RUN python scripts/download_model.py
 
-
-# ─── Stage 2: Runtime ─────────────────────────────────────────────────────────
-FROM python:3.12-slim
-
+# ─── Stage 3: Runtime ────────────────────────────────────────────────────────
+FROM docker.io/library/python:3.12-slim-bookworm
 WORKDIR /app
+ENV PATH=/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    UVICORN_WORKERS=1 \
+    FORWARDED_ALLOW_IPS=* \
+    ZYMERAG_URL=http://host.docker.internal:8081
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libglib2.0-0 libsm6 libxext6 libxrender1 \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+COPY --from=deps /venv /venv
+RUN playwright install --with-deps chromium \
+    && apt-get update && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 nori
 
-ENV UVICORN_WORKERS=1
+COPY backend/  ./backend/
+COPY bot/      ./bot/
+COPY python/   ./python/
+COPY dbhelper/ ./dbhelper/
+COPY utils/    ./utils/
+COPY prompt.txt ./
+COPY scripts/start-app.sh ./scripts/
+RUN sed -i 's/\r$//' scripts/start-app.sh
+COPY --from=model /build/utils/model_onnx/ ./utils/model_onnx/
 
-COPY --from=builder /install /usr/local
-RUN playwright install --with-deps chromium
-COPY --from=builder /build/utils/model_onnx/ ./utils/model_onnx/
-COPY backend/   ./backend/
-COPY bot/       ./bot/
-COPY python/    ./python/
-COPY dbhelper/  ./dbhelper/
-COPY utils/     ./utils/
-COPY prompt.txt ./prompt.txt
-COPY scripts/start-app.sh ./scripts/start-app.sh
-
-RUN sed -i 's/\r//' ./scripts/start-app.sh && chmod +x ./scripts/start-app.sh
-
+USER nori
 EXPOSE 12000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:12000/ || exit 1
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:12000/', timeout=5)"]
 
-CMD ["./scripts/start-app.sh"]
+# The rate limiter is in-memory, so keep UVICORN_WORKERS=1
+ENTRYPOINT ["tini", "-g", "--"]
+CMD ["bash", "scripts/start-app.sh"]

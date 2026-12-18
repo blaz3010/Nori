@@ -1,55 +1,75 @@
-version: "3.9"
+x-redis-env: &redis-env
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_USER: ""
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+  ZYMERAG_URL: http://host.docker.internal:8081
 
-# Nori — backend-only stack (Podman on VPS)
-#
-# Services:
-#   backend  → FastAPI + Discord bot on port 12000
-#   bullmq   → rotates Groq/Tavily/Exa keys every 5 min
-#
-# Redis runs natively on the VPS at 127.0.0.1:6379 with ACL auth
+x-common: &common
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    options:
+      max-size: "20m"
+  networks:
+    - nori-net
 
 services:
 
   backend:
+    <<: *common
     build:
       context: .
       dockerfile: Dockerfile.backend
     container_name: nori-backend
     ports:
-      - "12000:12000"
+      - "12000:8000"
     env_file:
       - .env
-    environment:
-      - PYTHONUNBUFFERED=1
-      - REDIS_HOST=host.docker.internal
-      - REDIS_PORT=6379
-      - REDIS_USER=your_redis_username
-      - REDIS_PASSWORD=your_redis_password
+    environment: *redis-env
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    restart: unless-stopped
-    networks:
-      - nori-net
+    shm_size: 1gb
+    depends_on:
+      redis:
+        condition: service_healthy
 
   bullmq:
+    <<: *common
     build:
       context: .
       dockerfile: Dockerfile.bullmq
     container_name: nori-bullmq
     env_file:
       - .env
+    environment: *redis-env
+    init: true
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    <<: *common
+    image: redis:7.4-alpine
+    container_name: nori-redis
+    user: redis
     environment:
-      - PYTHONUNBUFFERED=1
-      - REDIS_HOST=host.docker.internal
-      - REDIS_PORT=6379
-      - REDIS_USER=your_redis_username
-      - REDIS_PASSWORD=your_redis_password
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    restart: unless-stopped
-    networks:
-      - nori-net
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --maxmemory-policy noeviction --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
 networks:
   nori-net:
     driver: bridge
+
+volumes:
+  redis-data:

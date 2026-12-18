@@ -4,8 +4,6 @@ from dotenv import load_dotenv
 from discord.ext import commands
 import sys
 import asyncio
-import re
-from io import BytesIO
 from datetime import datetime, timezone, timedelta
 import time
 
@@ -13,12 +11,30 @@ sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from utils.Detection import detect_question
 from dbhelper.db_helper import get_channels, update_web_search,get_server, get_mod_channel, log_question_event, get_channel_config, get_web_search,get_total_questions,get_server_plan,get_questions_since,get_watched_threads,remove_watched_thread,add_watched_thread
 from python.query import query_graphlit, query_graphlit_web,query_graphlit_without_language
-
+from utils.zymeragclient import (
+    init_zymerag_client,
+    close_zymerag_client
+)
 load_dotenv()
 
 DISCORD_BOT_KEY = os.getenv("DISCORD_BOT_KEY")
 intents = discord.Intents.all()
-bot = commands.Bot(command_prefix='-', intents=intents, help_command=None)
+
+class NoriBot(commands.Bot):
+    async def setup_hook(self):
+        await init_zymerag_client()
+        print("[Nori] ZymeRag client initialized")
+
+    async def close(self):
+        await close_zymerag_client()
+        await super().close()
+
+
+bot = NoriBot(
+    command_prefix="-",
+    intents=intents,
+    help_command=None
+)
 pending_feedback: dict = {}
 watched_threads: set = set()
 
@@ -64,30 +80,25 @@ async def check_plan_limit(guild_id: str, channel) -> bool:
         return True
     return False
 
-def format_citations(citations) -> str:
-    if not citations:
-        return ""
-    lines = []
-    seen = set()
-    for i, citation in enumerate(citations, 1):
-        content = getattr(citation, "content", None)
-        name = getattr(content, "name", None) if content else None
+def format_citations(sources) -> str:
+    names = []
+    for source in sources or []:
+        if isinstance(source, dict):
+            name = source.get("title") or source.get("name") or source.get("url") or source.get("source")
+        elif isinstance(source, str) and source.startswith("http"):
+            name = source
+        else:
+            name = None
         if not name:
             continue
-        if name in seen:
-            continue
-        seen.add(name)
-        page = getattr(citation, "startPage", None)
-        score = getattr(citation, "score", None)
-        line = f"- {name}"
-        if page:
-            line += f" (page {page})"
-        if score is not None:
-            line += f" — {score * 100:.0f}% relevant"
-        lines.append(line)
-    if not lines:
+        name = str(name)[:200]
+        if name.startswith("http"):
+            name = f"<{name}>"  # stops Discord link previews
+        if name not in names:
+            names.append(name)
+    if not names:
         return ""
-    return "\n\n**Sources:**\n" + "\n".join(lines)
+    return "\n\n**Sources:**\n" + "\n".join(f"- {n}" for n in names[:5])
 
 def is_no_kb_response(answer: str) -> bool:
     if not answer or len(answer.strip()) < 10:
@@ -112,6 +123,7 @@ def is_no_kb_response(answer: str) -> bool:
         "no relevant",
         "no matching",
         "couldn't find",
+        "could not find sufficient information",
         "not available",
         "beyond my scope",
         "outside my expertise",
@@ -148,40 +160,15 @@ def make_embed(title: str, url: str = None, description: str = None) -> discord.
 
 
 async def get_answer(guild_id: str, channel_id: str, question: str, prv_messages: str) -> str:
-    print(f"[get_answer] Querying KB for: {question[:60]}")
-    channel_info = await get_channel_config(guild_id, channel_id)
-    try:
-        if channel_info:
-            print("Channel info found, using language and tone settings")
-            language = channel_info.get("language", "english") if channel_info else "english"
-            tone = channel_info.get("tone", "professional") if channel_info else "professional"
-            answer,citations = await asyncio.wait_for(query_graphlit(guild_id,channel_id,question=question, language=language, tone=tone, prv_messages=prv_messages), timeout=30.0)
-        else:
-            answer,citations = await asyncio.wait_for(query_graphlit_without_language(guild_id,channel_id,question=question,prv_messages=prv_messages), timeout=30.0)
-    except asyncio.TimeoutError:
-        print("[get_answer] KB query timed out")
-        return "Query timed out. Please try again."
-    except Exception as e:
-        print(f"[get_answer] KB query error: {e}")
-        return f"Error querying knowledge base: {str(e)}"
-    print(f"[get_answer] Raw KB answer: '{answer}'")
-    if is_no_kb_response(answer):
-        print("[get_answer] KB had no answer, falling back to web search")
-        web_search_info = await get_web_search(guild_id)
-        if not web_search_info:
-            return "I don't Have Information in Current Knowledge Base & Web Search is Paused By Admin"
-        try:
-            language = channel_info.get("language", "english") if channel_info else "english"
-            tone = channel_info.get("tone", "professional") if channel_info else "professional"
-            answer,citations = await asyncio.wait_for(query_graphlit_web(guild_id, question=question, language=language, tone=tone, prv_messages=prv_messages), timeout=30.0)
-        except asyncio.TimeoutError:
-            return "Web search timed out. Please try again."
-        except Exception as e:
-            return f"Error during web search: {str(e)}"
-    else:
-        print("[get_answer] KB returned a valid answer")
-
-    return answer+format_citations(citations)
+    answer, citations = await query_graphlit(
+                server_id=guild_id,
+                channel_id=channel_id,
+                question=question,
+                language="english",
+                tone="professional"
+            )
+    sources = format_citations(citations)
+    return answer[:2000 - len(sources)] + sources
 
 
 async def send_answer_with_feedback(channel, user, guild_id: str, question: str, answer: str):
@@ -224,7 +211,7 @@ async def notify_mod_channel(guild, channel, user, question: str):
             print("[notify_mod_channel] Mod channel not found in bot cache")
             return
         mention = channel.mention if hasattr(channel, "mention") else str(channel)
-        await mod_channel.send(f"{user.mention} asked in {mention}: {question}")
+        await mod_channel.send(f"{user.mention} asked in {mention}: {question}"[:2000])
         print("[notify_mod_channel] Mod channel notified")
     except Exception as e:
         print(f"[notify_mod_channel] Error: {e}")
@@ -262,41 +249,45 @@ async def on_message(message):
         return
     if message.guild is None:
         return
+    if not message.content or not message.content.strip():
+        return
+    channels = await get_channels(str(message.guild.id))
+    watch_ids = [c["channel_id"] for c in channels]
+    watched = str(message.channel.id) in watch_ids or str(message.channel.id) in watched_threads
+    is_command = message.content.startswith(bot.command_prefix)
+    if not watched and not is_command:
+        return
+
     info = await get_server(str(message.guild.id))
     if info is None:
         embed = make_embed("Please configure the bot", url="https://noribot.dev/dashboard", description="The bot is not configured for this server. Please visit the dashboard to set it up.")
         await message.channel.send(embed=embed)
         return
-    if info and info.get("is_paused"):
+    if info.get("is_paused"):
         await message.channel.send("The Bot is Paused By The Admin/Owner Of The Servers")
         return
-    if not message.content or not message.content.strip():
+
+    if is_command:
+        await bot.process_commands(message)
         return
-    channels = await get_channels(str(message.guild.id))
-    watch_ids = [c["channel_id"] for c in channels]
-    if str(message.channel.id) in watch_ids or str(message.channel.id) in watched_threads:
-        if message.content.startswith(bot.command_prefix):
-            await bot.process_commands(message)
-            return
-        if not detect_question(message.content):
-            print(f"[on_message] Message in watched channel '{message.channel.name}' from {message.author.name} is not a question")
-            return
-        print(f"[on_message] Message in watched channel '{message.channel.name}' from {message.author.name}")
-        if await check_plan_limit(str(message.guild.id), message.channel):
-            return
-        prv_messages = await get_user_message_from_channel(message.channel.id)
-        start_time = time.time()
-        async with message.channel.typing():
-            answer = await get_answer(str(message.guild.id), str(message.channel.id), message.content, prv_messages)
-        latency_ms = round((time.time() - start_time) * 1000, 2)
-        await send_answer_with_feedback(message.channel, message.author, str(message.guild.id), message.content, answer)
-        if is_no_kb_response(answer):
-            await log_question_event(str(message.guild.id), str(message.author.name), False, latency_ms, message.jump_url)
-            await notify_mod_channel(message.guild, message.channel, message.author, message.content)
-        else:
-            await log_question_event(str(message.guild.id), str(message.author.name), True, latency_ms, message.jump_url)
+    if not detect_question(message.content):
+        print(f"[on_message] Message in watched channel '{message.channel.name}' from {message.author.name} is not a question")
         return
-    await bot.process_commands(message)
+
+    print(f"[on_message] Message in watched channel '{message.channel.name}' from {message.author.name}")
+    if await check_plan_limit(str(message.guild.id), message.channel):
+        return
+    prv_messages = await get_user_message_from_channel(message.channel.id)
+    start_time = time.time()
+    async with message.channel.typing():
+        answer = await get_answer(str(message.guild.id), str(message.channel.id), message.content, prv_messages)
+    latency_ms = round((time.time() - start_time) * 1000, 2)
+    await send_answer_with_feedback(message.channel, message.author, str(message.guild.id), message.content, answer)
+    if is_no_kb_response(answer):
+        await log_question_event(str(message.guild.id), str(message.author.name), False, latency_ms, message.jump_url)
+        await notify_mod_channel(message.guild, message.channel, message.author, message.content)
+    else:
+        await log_question_event(str(message.guild.id), str(message.author.name), True, latency_ms, message.jump_url)
 
 
 @bot.event
@@ -310,6 +301,9 @@ async def on_reaction_add(reaction, user):
     data = pending_feedback[message_id]
     if user.id != data["user_id"]:
         return
+    if str(reaction.emoji) not in ("👍", "👎"):
+        return
+    pending_feedback.pop(message_id, None)
 
     print(f"[on_reaction_add] User {user.name} reacted {reaction.emoji} to message {message_id}")
 
@@ -320,19 +314,18 @@ async def on_reaction_add(reaction, user):
             if mod_channel:
                 embed = discord.Embed(title="👎 Unsatisfied User", color=discord.Color.red())
                 embed.add_field(name="👤 User", value=f"<@{data['user_id']}>", inline=True)
-                embed.add_field(name="❓ Question", value=data["question"], inline=False)
+                embed.add_field(name="❓ Question", value=data["question"][:1024], inline=False)
                 embed.add_field(name="🤖 Bot Answer", value=data["answer"][:500], inline=False)
                 embed.set_footer(text="User was not satisfied — consider updating the knowledge base")
                 await mod_channel.send(embed=embed)
         await reaction.message.channel.send(
             f"<@{data['user_id']}> Sorry the answer wasn't helpful! Our team has been notified."
         )
-    elif str(reaction.emoji) == "👍":
+    else:
         await reaction.message.channel.send(
             f"<@{data['user_id']}> Glad the answer was helpful!"
         )
 
-    del pending_feedback[message_id]
     try:
         await reaction.message.clear_reactions()
     except discord.HTTPException:
@@ -340,6 +333,7 @@ async def on_reaction_add(reaction, user):
 
 
 @bot.command()
+@commands.guild_only()
 @commands.cooldown(4, 60, commands.BucketType.user)
 async def ask(ctx, *, question: str = None):
     if await check_plan_limit(str(ctx.guild.id), ctx.channel):
@@ -368,21 +362,16 @@ async def ask(ctx, *, question: str = None):
 
 @bot.command()
 @commands.has_permissions(administrator=True)
-async def websearch(ctx,action:str):
-    action=action.lower()
-    if action not in ["enable","disable"]:
+async def websearch(ctx, action: str):
+    action = action.lower()
+    if action not in ["enable", "disable"]:
         await ctx.send("Invalid action. Use `enable` or `disable`.")
         return
-    if action=="enable":
-        await update_web_search(str(ctx.guild.id),True)
-        await ctx.send(embed=make_embed("✅ Web Search Enabled", description="Web search has been enabled for this server."))
-        return
-    elif action=="disable":
-        await update_web_search(str(ctx.guild.id),False)
-        await ctx.send(embed=make_embed("❌ Web Search Disabled", description="Web search has been disabled for this server."))
-        return
-    
-    
+    enabled = action == "enable"
+    await update_web_search(str(ctx.guild.id), enabled)
+    title = "✅ Web Search Enabled" if enabled else "❌ Web Search Disabled"
+    await ctx.send(embed=make_embed(title, description=f"Web search has been {action}d for this server."))
+
 
 @bot.event
 async def on_command_error(ctx, error):
@@ -390,7 +379,7 @@ async def on_command_error(ctx, error):
         print(f"[on_command_error] Cooldown hit by {ctx.author.name}")
         await ctx.send(f"Slow down! Try again in {error.retry_after:.1f} seconds.")
     elif isinstance(error, commands.MissingRequiredArgument):
-        await ctx.send("Missing argument. Use `-ask <question>`.")
+        await ctx.send(f"Missing argument: `{error.param.name}`.")
     elif isinstance(error, commands.CommandNotFound):
         return
     elif isinstance(error, commands.MissingPermissions):
@@ -470,15 +459,14 @@ class TicketButton(discord.ui.View):
         await interaction.response.defer(ephemeral=True)
         user = interaction.user
         channel = interaction.channel
-        existing_thread = await get_user_thread(channel, user)
 
-        if existing_thread:
+        if await get_user_thread(channel, user):
             await delete_user_thread(channel, user)
-            await interaction.response.send_message("🔒 Your ticket has been closed.", ephemeral=True)
+            await interaction.followup.send("🔒 Your ticket has been closed.", ephemeral=True)
             return
 
         thread = await create_user_thread(channel, user)
-        await interaction.response.send_message(f"✅ Your ticket is ready: {thread.mention}", ephemeral=True)
+        await interaction.followup.send(f"✅ Your ticket is ready: {thread.mention}", ephemeral=True)
 
 
 async def create_support_channel(server_id: int, channel_id: int = None):
@@ -513,6 +501,7 @@ async def create_support_channel(server_id: int, channel_id: int = None):
         return None
 
     if channel_id:
+        # Warning: this deletes every message in the chosen channel
         try:
             print(f"[create_support_channel] Purging messages in preexisting channel {text_channel.name}")
             await text_channel.purge(limit=None)
