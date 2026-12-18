@@ -1,9 +1,23 @@
+# Nori — production stack (Docker/Podman Compose)
+#
+# Services:
+#   frontend → React dashboard (Caddy) on host port 80, proxies /api → backend:8000
+#   backend  → FastAPI + Discord bot, listens on 8000 inside the container,
+#              published on host port 12000 (keeps 8000 private)
+#   bullmq   → rotates Groq/Tavily/Exa keys every 5 min
+#   redis    → API key rotation / rate limiting (persistent, password-protected)
+#
+# The backend container listens on 8000 (see scripts/start-app.sh and
+# Dockerfile.backend). 12000 is only the host-side published port.
+
 x-redis-env: &redis-env
   REDIS_HOST: redis
   REDIS_PORT: "6379"
+  # The redis service below uses --requirepass on Redis's default user, so no
+  # ACL username is needed. Keep this empty unless you create an ACL user.
   REDIS_USER: ""
   REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
-  ZYMERAG_URL: http://host.docker.internal:8081
+  ZYMERAG_URL: ${ZYMERAG_URL:-http://host.docker.internal:8081}
 
 x-common: &common
   restart: unless-stopped
@@ -26,7 +40,7 @@ services:
       dockerfile: Dockerfile.backend
     container_name: nori-backend
     ports:
-      - "12000:12000"
+      - "12000:8000"
     env_file:
       - .env
     environment: *redis-env
@@ -66,6 +80,26 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_URL: /api
+    container_name: nori-frontend
+    ports:
+      # Set FRONTEND_PORT if port 80 is already taken on the host.
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - nori-net
+    logging:
+      options:
+        max-size: "20m"
 
 networks:
   nori-net:

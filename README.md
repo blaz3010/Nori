@@ -185,7 +185,7 @@ Every message flows through a carefully designed intelligence pipeline:
                           │  │  ┌──────────────────────────┐  │  │
                           │  │  │   BACKEND CONTAINER      │  │  │
                           │  │  │                          │  │  │
-                          │  │  │   🚀 FastAPI  (:12000)   │  │  │
+                          │  │  │   🚀 FastAPI  (:8000)   │  │  │
                           │  │  │   🤖 Discord Bot         │  │  │
                           │  │  │   🧠 ONNX Detector       │  │  │
                           │  │  │   🔗 Graphlit Client     │  │  │
@@ -248,7 +248,7 @@ Every message flows through a carefully designed intelligence pipeline:
 nori/
 │
 │   ── INFRASTRUCTURE ──────────────────────────────────────
-├── docker-compose.yml          ← orchestrates backend + bullmq
+├── docker-compose.yml          ← orchestrates frontend + backend + bullmq + redis
 ├── Dockerfile.backend          ← multi-stage Python image
 ├── Dockerfile.bullmq           ← lightweight key rotation worker
 ├── Makefile                    ← shortcuts: make up/down/build/deploy
