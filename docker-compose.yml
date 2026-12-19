@@ -37,6 +37,9 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    networks:            # CHANGED: added shared-net
+      - nori-net
+      - shared-net
 
   bullmq:
     <<: *common
@@ -51,6 +54,9 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    networks:            # CHANGED: added shared-net
+      - nori-net
+      - shared-net
 
   redis:
     <<: *common
@@ -72,6 +78,8 @@ networks:
   nori-net:
     name: nori-net
     driver: bridge
+  shared-net:            # CHANGED: new external network
+    external: true
 
 volumes:
   redis-data:
