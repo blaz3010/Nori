@@ -722,6 +722,55 @@ export default function LandingPage({ user, onLogin, onInvite, onShowDashboard, 
           {/* LEFT */}
           <div style={{ flex:1,minWidth:0 }}>
 
+            <div
+              className="a0"
+              style={{
+                display:"inline-flex",
+                alignItems:"center",
+                gap:12,
+                marginBottom:24,
+              }}
+            >
+              <div style={{ display:"flex",alignItems:"center" }}>
+                {[
+                  { src:"/server-avatar-1.jpg", alt:"Cyber Fox community" },
+                  { src:"/server-avatar-2.jpg", alt:"Lo-fi Cat community" },
+                  { src:"/server-avatar-3.jpg", alt:"Dev Crystal community" },
+                  { src:"/server-avatar-4.jpg", alt:"Phoenix Gaming community" },
+                ].map((item, idx) => (
+                  <img
+                    key={item.src}
+                    src={item.src}
+                    alt={item.alt}
+                    style={{
+                      width:32,
+                      height:32,
+                      borderRadius:"50%",
+                      objectFit:"cover",
+                      border:"2.5px solid var(--surface1)",
+                      marginLeft: idx === 0 ? 0 : -9,
+                      boxShadow:"0 2px 8px rgba(15, 23, 42, 0.14)",
+                      display:"block",
+                    }}
+                  />
+                ))}
+              </div>
+              <span
+                style={{
+                  fontFamily:"'Outfit', sans-serif",
+                  fontSize:16,
+                  fontWeight:500,
+                  color:"var(--muted)",
+                  letterSpacing:"-0.01em",
+                }}
+              >
+                Trusted by{" "}
+                <strong style={{ color:"var(--navy)",fontWeight:700 }}>
+                  15+ servers
+                </strong>
+              </span>
+            </div>
+
             <h1 className="a1" style={{ fontFamily:"'Outfit', sans-serif",fontWeight:700,fontSize:"clamp(40px,5.5vw,76px)",lineHeight:1.04,letterSpacing:"-0.01em",color:"var(--navy)",marginBottom:22 }}>
               Your Discord Server<br />
               Deserves an{" "}
